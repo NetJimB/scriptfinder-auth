@@ -95,36 +95,54 @@ async function scanRepo(env) {
     (item) => item.type === "blob" && item.path.toLowerCase().endsWith(".ps1")
   );
 
-  const scripts = await Promise.all(
-    ps1Files.map(async (file) => {
-      const description = await getSynopsis(repo, branch, file.path, env);
-      return {
-        name: file.path.split("/").pop().replace(/\.ps1$/i, ""),
-        category: file.path.includes("/") ? file.path.split("/")[0] : "General",
-        description,
-        url: `https://github.com/${repo}/blob/${branch}/${file.path}`,
-      };
-    })
-  );
+  // One GraphQL request fetches every file's content, instead of one REST
+  // call per file — keeps this well under Cloudflare's subrequest limit
+  // regardless of how many scripts are in the repo.
+  const descriptions = await fetchAllSynopses(repo, branch, ps1Files, env);
+
+  const scripts = ps1Files.map((file, i) => ({
+    name: file.path.split("/").pop().replace(/\.ps1$/i, ""),
+    category: file.path.includes("/") ? file.path.split("/")[0] : "General",
+    description: descriptions[i] || "",
+    url: `https://github.com/${repo}/blob/${branch}/${file.path}`,
+  }));
 
   return scripts.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function getSynopsis(repo, branch, path, env) {
-  try {
-    const contentUrl = `${GITHUB_API}/repos/${repo}/contents/${encodeURIComponent(path)}?ref=${branch}`;
-    const resp = await fetch(contentUrl, {
-      headers: {
-        "User-Agent": "ScriptFinder-Worker",
-        Accept: "application/vnd.github.raw",
-        Authorization: `Bearer ${env.GITHUB_SCRIPTS_TOKEN}`,
-      },
-    });
-    if (!resp.ok) return "";
-    return extractSynopsis(await resp.text());
-  } catch {
-    return "";
-  }
+async function fetchAllSynopses(repo, branch, files, env) {
+  if (files.length === 0) return [];
+  const [owner, name] = repo.split("/");
+
+  const fields = files
+    .map((f, i) => `f${i}: object(expression: ${JSON.stringify(`${branch}:${f.path}`)}) { ... on Blob { text } }`)
+    .join("\n");
+
+  const query = `query {
+    repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) {
+      ${fields}
+    }
+  }`;
+
+  const resp = await fetch("https://api.github.com/graphql", {
+    method: "POST",
+    headers: {
+      "User-Agent": "ScriptFinder-Worker",
+      Authorization: `Bearer ${env.GITHUB_SCRIPTS_TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ query }),
+  });
+
+  if (!resp.ok) throw new Error(`GraphQL fetch failed: ${resp.status}`);
+  const data = await resp.json();
+  const repoData = data.data && data.data.repository;
+  if (!repoData) return files.map(() => "");
+
+  return files.map((f, i) => {
+    const blob = repoData[`f${i}`];
+    return blob && blob.text ? extractSynopsis(blob.text) : "";
+  });
 }
 
 function extractSynopsis(scriptText) {
