@@ -1,0 +1,11 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "scriptfinder-auth",
+  "main": "src/index.js",
+  "compatibility_date": "2026-08-01",
+  "vars": {
+    "ALLOWED_GITHUB_LOGIN": "NetJimb",
+    "ORIGIN_URL": "https://netjimb.github.io/scriptfinder/",
+    "SCRIPTS_REPO": "NetJimb/scripts"
+  }
+}
