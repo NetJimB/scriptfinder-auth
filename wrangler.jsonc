@@ -6,6 +6,6 @@
   "vars": {
     "ALLOWED_GITHUB_LOGIN": "NetJimb",
     "ORIGIN_URL": "https://netjimb.github.io/scriptfinder/",
-    "SCRIPTS_REPO": "NetJimb/scripts"
+    "SCRIPTS_REPO": "NetJimb/PowerShell-Scripts"
   }
 }
