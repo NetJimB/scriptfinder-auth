@@ -178,7 +178,7 @@ async function handleCallback(url, request, env) {
   const userData = await userResp.json();
   const login = userData.login;
 
-  if (login !== env.ALLOWED_GITHUB_LOGIN) {
+  if (login.toLowerCase() !== env.ALLOWED_GITHUB_LOGIN.toLowerCase()) {
     return new Response("Access denied. This ScriptFinder instance is private.", { status: 403 });
   }
 
@@ -234,7 +234,7 @@ async function getValidSession(request, env) {
   const expectedSig = await sign(`${login}.${expires}`, env.SESSION_SECRET);
   if (sig !== expectedSig) return null;
   if (Date.now() > Number(expires)) return null;
-  if (login !== env.ALLOWED_GITHUB_LOGIN) return null;
+  if (login.toLowerCase() !== env.ALLOWED_GITHUB_LOGIN.toLowerCase()) return null;
 
   return { login };
 }
