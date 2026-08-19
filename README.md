@@ -11,15 +11,19 @@ restricted to a single allowed GitHub username (`NetJimb`).
   for an access token, looks up the logged-in GitHub username, and checks it
   against `ALLOWED_GITHUB_LOGIN` in `wrangler.jsonc`.
 - If it matches, the Worker signs a session cookie (HMAC-SHA256, no external
-  storage needed) and proxies the real ScriptFinder page from `ORIGIN_URL`.
+  storage needed) and serves the ScriptFinder page by fetching
+  `ScriptFinder/index.html` directly from the private `SCRIPTS_REPO` repo via
+  the GitHub API (same `GITHUB_SCRIPTS_TOKEN` used for the live scan below) —
+  no GitHub Pages site involved.
 - If it doesn't match, the request gets a 403.
 - `/logout` clears the session cookie.
 
 ## Files
 
-- `wrangler.jsonc` — Worker config. `ALLOWED_GITHUB_LOGIN` and `ORIGIN_URL`
+- `wrangler.jsonc` — Worker config. `ALLOWED_GITHUB_LOGIN` and `SCRIPTS_REPO`
   live here as plain vars (not secret).
-- `src/index.js` — all the Worker logic (OAuth flow, session signing, proxy).
+- `src/index.js` — all the Worker logic (OAuth flow, session signing, page
+  fetch + live scan of `SCRIPTS_REPO`).
 
 ## Progress so far
 
@@ -31,7 +35,11 @@ restricted to a single allowed GitHub username (`NetJimb`).
 - [x] Tested end-to-end in a private/incognito window — working
 - [x] `scriptfinder.html` published to github.com/NetJimb/scriptfinder as `index.html`, Pages live
 - [x] Added `/api/scripts` live-scan endpoint (Worker) + "Refresh from GitHub" button (page)
-- [ ] Push the updated `index.js`, `wrangler.jsonc`, and `index.html` (see below) and redeploy
+- [x] Moved the page itself into `ScriptFinder/index.html` in the private
+      `SCRIPTS_REPO` repo; the Worker fetches it via the GitHub API instead
+      of proxying a separate public GitHub Pages site — retired `ORIGIN_URL`
+      and the `netjimb.github.io/scriptfinder` Pages repo
+- [ ] Push the updated `index.js` and `wrangler.jsonc` and redeploy
 
 ## What the live-scan feature does
 
@@ -49,8 +57,7 @@ Instead of hand-editing a static script list, the page now asks the Worker's
   GitHub" button (in the ⋯ settings sheet) bypasses that cache for an
   on-demand rescan.
 - The page loads this automatically on open. If `/api/scripts` isn't
-  reachable (e.g. viewing the raw GitHub Pages URL directly, not through the
-  Worker), it silently falls back to the placeholder data baked into the
+  reachable, it silently falls back to the placeholder data baked into the
   page.
 
 ## Redeploying after this update
@@ -60,13 +67,11 @@ cd scriptfinder-auth
 wrangler deploy
 ```
 
-The updated `wrangler.jsonc` adds a `SCRIPTS_REPO` var
-(`"NetJimb/scripts"`) — no new secrets needed, since public repos don't
-require an access token to read.
-
-Also push the updated `index.html` to the `scriptfinder` Pages repo the same
-way as before (`git add`, `git commit`, `git push`) so the Refresh button and
-auto-load logic are live on the page itself.
+Both the page (`ScriptFinder/index.html`) and the live scan read from the
+same private `SCRIPTS_REPO` repo, so pushing changes to that repo's `main`
+branch is enough — the Worker always fetches the current committed version
+(subject to the 5-minute `/api/scripts` edge cache; the page itself is not
+cached, so `ScriptFinder/index.html` edits are live immediately).
 
 ## Remaining setup (from a terminal in this folder)
 
@@ -77,6 +82,9 @@ wrangler login
 wrangler secret put GITHUB_CLIENT_ID
 wrangler secret put GITHUB_CLIENT_SECRET
 wrangler secret put SESSION_SECRET
+wrangler secret put GITHUB_SCRIPTS_TOKEN
+# GITHUB_SCRIPTS_TOKEN needs "Contents: Read-only" access to SCRIPTS_REPO
+# (fine-grained PAT), since that repo is private.
 # Generate a random SESSION_SECRET value with:
 # -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 40 | % {[char]$_})
 
@@ -93,8 +101,10 @@ ScriptFinder after authorizing as `NetJimb`.
   **Workers & Pages > Overview** before creating the GitHub OAuth App, so the
   callback URL is correct on the first try.
 - Session cookies last 12 hours (`SESSION_TTL_SECONDS` in `src/index.js`).
-- The underlying GitHub Pages URL (`netjimb.github.io/scriptfinder/`) is
-  still technically reachable directly by anyone who knows it — GitHub Pages
-  has no access control of its own. The Worker is the only gate.
-- If ScriptFinder's hosting location changes, update `ORIGIN_URL` in
-  `wrangler.jsonc` and redeploy.
+- The page is served entirely through the Worker now (fetched from the
+  private repo on each request, not cached) — there's no separate public
+  URL for it to leak the way the old GitHub Pages site could. The old
+  `netjimb.github.io/scriptfinder` Pages site and its source repo
+  (`github.com/NetJimb/scriptfinder`) are no longer used and can be retired.
+- If ScriptFinder's page path within `SCRIPTS_REPO` changes, update
+  `SCRIPTFINDER_PAGE_PATH` in `src/index.js`.

@@ -220,12 +220,31 @@ async function handleCallback(url, request, env) {
   return new Response(null, { status: 302, headers });
 }
 
+const SCRIPTFINDER_PAGE_PATH = "ScriptFinder/index.html";
+
 async function proxyToOrigin(env) {
-  const originResp = await fetch(env.ORIGIN_URL, {
-    headers: { "User-Agent": "ScriptFinder-Worker" },
+  const repo = env.SCRIPTS_REPO;
+  const resp = await fetch(
+    `${GITHUB_API}/repos/${repo}/contents/${SCRIPTFINDER_PAGE_PATH}`,
+    {
+      headers: {
+        "User-Agent": "ScriptFinder-Worker",
+        Authorization: `Bearer ${env.GITHUB_SCRIPTS_TOKEN}`,
+        Accept: "application/vnd.github.raw+json",
+      },
+    }
+  );
+
+  if (!resp.ok) {
+    return new Response(`ScriptFinder page not found in ${repo} at ${SCRIPTFINDER_PAGE_PATH}.`, {
+      status: 502,
+    });
+  }
+
+  return new Response(resp.body, {
+    status: 200,
+    headers: { "Content-Type": "text/html; charset=utf-8" },
   });
-  const headers = new Headers(originResp.headers);
-  return new Response(originResp.body, { status: originResp.status, headers });
 }
 
 // --- Session signing helpers (HMAC-SHA256, no external storage needed) ---
