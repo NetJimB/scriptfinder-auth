@@ -74,8 +74,12 @@ async function handleApiScripts(url, env) {
 }
 
 async function scanRepo(env) {
-  const repo = env.SCRIPTS_REPO; // e.g. "NetJimb/scripts"
-  const ghHeaders = { "User-Agent": "ScriptFinder-Worker", Accept: "application/vnd.github+json" };
+  const repo = env.SCRIPTS_REPO; // e.g. "NetJimB/PowerShell-Scripts"
+  const ghHeaders = {
+    "User-Agent": "ScriptFinder-Worker",
+    Accept: "application/vnd.github+json",
+    Authorization: `Bearer ${env.GITHUB_SCRIPTS_TOKEN}`,
+  };
 
   const repoResp = await fetch(`${GITHUB_API}/repos/${repo}`, { headers: ghHeaders });
   if (!repoResp.ok) throw new Error(`Repo lookup failed: ${repoResp.status}`);
@@ -93,8 +97,7 @@ async function scanRepo(env) {
 
   const scripts = await Promise.all(
     ps1Files.map(async (file) => {
-      const rawUrl = `https://raw.githubusercontent.com/${repo}/${branch}/${file.path}`;
-      const description = await getSynopsis(rawUrl);
+      const description = await getSynopsis(repo, branch, file.path, env);
       return {
         name: file.path.split("/").pop().replace(/\.ps1$/i, ""),
         category: file.path.includes("/") ? file.path.split("/")[0] : "General",
@@ -107,9 +110,16 @@ async function scanRepo(env) {
   return scripts.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function getSynopsis(rawUrl) {
+async function getSynopsis(repo, branch, path, env) {
   try {
-    const resp = await fetch(rawUrl, { headers: { "User-Agent": "ScriptFinder-Worker" } });
+    const contentUrl = `${GITHUB_API}/repos/${repo}/contents/${encodeURIComponent(path)}?ref=${branch}`;
+    const resp = await fetch(contentUrl, {
+      headers: {
+        "User-Agent": "ScriptFinder-Worker",
+        Accept: "application/vnd.github.raw",
+        Authorization: `Bearer ${env.GITHUB_SCRIPTS_TOKEN}`,
+      },
+    });
     if (!resp.ok) return "";
     return extractSynopsis(await resp.text());
   } catch {
